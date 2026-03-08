@@ -3,6 +3,7 @@ import {
   View, Text, TextInput, StyleSheet,
   TouchableOpacity, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useColors, ColorPalette, Typography, Spacing, Radius } from '../src/theme';
 import { CFButton } from '../src/components/common/CFButton';
@@ -48,12 +49,13 @@ export default function OTPScreen() {
       // Try real backend verification
       const result = await apiVerifyOtp('+91' + phone, otp);
       if (result.success && result.token) {
-        // Store advocate data in AppContext
-        signIn(result.token, result.advocate as Record<string, unknown>);
-        setLoading(false);
-        // If advocate has no name, they need to complete signup
         const adv = result.advocate as Record<string, unknown>;
-        if (!adv?.name) {
+        // Always store token + profile
+        signIn(result.token, adv);
+        setLoading(false);
+        // "Registered" only when all 3 required fields are filled
+        const isProfileComplete = !!(adv?.name && adv?.enrollmentNumber && adv?.barCouncil);
+        if (!isProfileComplete) {
           router.replace('/signup');
         } else {
           router.replace('/(tabs)');
@@ -65,7 +67,15 @@ export default function OTPScreen() {
         // Backend unreachable — use mock fallback
         if (otp === MOCK_OTP) {
           setLoading(false);
-          router.replace('/(tabs)');
+          // Check if user previously completed signup
+          try {
+            const stored = await AsyncStorage.getItem('lawflow_advocate_profile');
+            const profile = stored ? JSON.parse(stored) : null;
+            const done = !!(profile?.name && profile?.enrollmentNumber && profile?.barCouncil);
+            router.replace(done ? '/(tabs)' : '/signup');
+          } catch {
+            router.replace('/signup');
+          }
           return;
         }
         setError('Network error. Use 123456 for offline mode.');
@@ -78,7 +88,14 @@ export default function OTPScreen() {
         // Also try mock fallback for dev convenience
         if (otp === MOCK_OTP) {
           setLoading(false);
-          router.replace('/(tabs)');
+          try {
+            const stored = await AsyncStorage.getItem('lawflow_advocate_profile');
+            const profile = stored ? JSON.parse(stored) : null;
+            const done = !!(profile?.name && profile?.enrollmentNumber && profile?.barCouncil);
+            router.replace(done ? '/(tabs)' : '/signup');
+          } catch {
+            router.replace('/signup');
+          }
           return;
         }
         setError('Invalid OTP. Please try again.');

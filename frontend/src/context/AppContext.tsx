@@ -46,14 +46,8 @@ const DEFAULT_COURT_NAMES = [
   'Sessions Court', 'District Court', 'Supreme Court of India',
 ];
 const DEFAULT_PROFILE: AdvocateProfile = {
-  name: 'Adv. Priya Sharma',
-  phone: '9876543210',
-  enrollmentNumber: 'MH/2018/12345',
-  designation: 'Advocate',
-  barCouncil: 'Bar Council of Maharashtra & Goa',
-  yearsOfExperience: 7,
-  practiceAreas: ['Criminal', 'Family', 'Civil'],
-  primaryCourts: ['Bombay High Court', 'City Civil Court'],
+  name: '',
+  phone: '',
 };
 const DEFAULT_SETTINGS: AppSettings = {
   darkMode: false,
@@ -216,10 +210,10 @@ const AppContext = createContext<AppContextType | null>(null);
 
 // ── Seed documents ────────────────────────────────────────────────────
 const seedDocs: CaseDocument[] = [
-  { id: 'd-1', caseId: 'case-1', caseName: 'State vs Rajesh Sharma', fileName: 'Bail_Application.pdf', fileType: 'PDF', fileSize: '245 KB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 5 },
-  { id: 'd-2', caseId: 'case-1', caseName: 'State vs Rajesh Sharma', fileName: 'Chargesheet.pdf', fileType: 'PDF', fileSize: '1.2 MB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 30 },
-  { id: 'd-3', caseId: 'case-2', caseName: 'Patel vs Patel (Divorce)', fileName: 'Marriage_Certificate.jpg', fileType: 'IMAGE', fileSize: '380 KB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 15 },
-  { id: 'd-4', caseId: 'case-3', caseName: 'TechCorp vs BuildProp Ltd.', fileName: 'Agreement.docx', fileType: 'WORD', fileSize: '92 KB', uploadStatus: 'LOCAL_ONLY', createdAt: Date.now() - 86400000 * 2 },
+  { id: 'd-1', caseId: 'case-1', caseName: 'Demo Case 1', fileName: 'Bail_Application.pdf', fileType: 'PDF', fileSize: '245 KB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 5 },
+  { id: 'd-2', caseId: 'case-1', caseName: 'Demo Case 1', fileName: 'Chargesheet.pdf', fileType: 'PDF', fileSize: '1.2 MB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 30 },
+  { id: 'd-3', caseId: 'case-2', caseName: 'Demo Case 2', fileName: 'Marriage_Certificate.jpg', fileType: 'IMAGE', fileSize: '380 KB', uploadStatus: 'UPLOADED', createdAt: Date.now() - 86400000 * 15 },
+  { id: 'd-4', caseId: 'case-3', caseName: 'Demo Case 3', fileName: 'Agreement.docx', fileType: 'WORD', fileSize: '92 KB', uploadStatus: 'LOCAL_ONLY', createdAt: Date.now() - 86400000 * 2 },
 ];
 
 function buildNotifications(hearings: Hearing[], cases: Case[]): AppNotification[] {

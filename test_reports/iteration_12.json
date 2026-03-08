@@ -1,0 +1,66 @@
+{
+  "summary": "Phase 25 testing: Login flow, signup screen fields, OAuth Drive connect flow, and backend health all tested. OAuth PKCE bug fixed. redirect_uri identified for Google Console setup.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "POST /api/auth/verify-otp (phone: 9876543210)",
+        "issue": "Backend has existing profile data for test phone 9876543210 (name='Adv. Priya Sharma', barCouncil='Bar Council of Maharashtra & Goa', enrollmentNumber='MH/2018/12345'). This is from prior test runs. Since isProfileComplete=true, otp.tsx correctly routes to /(tabs). Main agent should delete this backend record to test fresh-user signup routing.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {
+        "flow": "Google Drive OAuth - Connect button in Settings",
+        "issue": "OAuth fails with 'redirect_uri_mismatch'. redirect_uri used by app is: https://legal-notes-4.preview.emergentagent.com. This URL must be added as an Authorized Redirect URI in Google Cloud Console for Client ID: 131462869503-ju73oh6avmmudel852qppqdlo2pll1ks.apps.googleusercontent.com",
+        "affected_testIDs": ["drive-connect-settings-btn"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "oauth_investigation": {
+    "client_id": "131462869503-ju73oh6avmmudel852qppqdlo2pll1ks.apps.googleusercontent.com",
+    "redirect_uri_in_web_preview": "https://legal-notes-4.preview.emergentagent.com",
+    "fix_applied": "Added usePKCE: false to AuthRequest in /app/frontend/src/services/googleDrive.ts (PKCE is incompatible with ResponseType.Token implicit flow). This fixed the 'code_challenge_method' error.",
+    "remaining_fix_needed": "Register https://legal-notes-4.preview.emergentagent.com as an Authorized Redirect URI in Google Cloud Console > Credentials > OAuth 2.0 Client IDs",
+    "error_progression": [
+      "Before fix: Parameter not allowed for this message type: code_challenge_method (PKCE + Token flow incompatibility)",
+      "After usePKCE:false fix: redirect_uri_mismatch (redirect URI not registered in Google Console) — this is the correct next error to fix"
+    ]
+  },
+  "test_results": {
+    "health_check": "PASS - GET /api/health returns 200 {status: ok, database: connected}",
+    "login_otp_flow": "PASS - Phone 9876543210 + OTP 123456 works, backend returns token",
+    "signup_routing_when_no_local_storage": "PASS - When localStorage cleared, routes to /signup correctly",
+    "signup_routing_with_backend_profile": "Routes to /(tabs) because backend has stored profile with all 3 fields filled — EXPECTED BEHAVIOR given existing data",
+    "signup_fields_empty": "PASS - Name input value='', Bar Council shows 'Select Bar Council', no fake data pre-filled",
+    "settings_storage_section": "PASS - STORAGE section visible with 'Connect' button (blue) when Drive not connected",
+    "oauth_connect_button": "PARTIAL - Popup opens, no longer crashes with PKCE error (after fix), now shows redirect_uri_mismatch"
+  },
+  "test_report_links": ["/app/frontend/src/services/googleDrive.ts"],
+  "action_items": [
+    "GOOGLE CONSOLE: Add https://legal-notes-4.preview.emergentagent.com as Authorized Redirect URI for OAuth Client ID 131462869503-ju73oh6avmmudel852qppqdlo2pll1ks.apps.googleusercontent.com",
+    "BACKEND DATA: Delete or clear the existing profile for test phone 9876543210 (name='Adv. Priya Sharma') in MongoDB so fresh-user OTP flow can be tested. The signup routing code logic is correct — the problem is stale backend data.",
+    "VERIFY: After Google Console redirect URI is added, retest the OAuth flow end-to-end"
+  ],
+  "critical_code_review_comments": [
+    "otp.tsx routing logic is CORRECT: checks all 3 fields (name, enrollmentNumber, barCouncil) before deciding tabs vs signup",
+    "DEFAULT_PROFILE in AppContext.tsx is correctly empty (name:'', phone:'') — no fake data in defaults",
+    "signup.tsx reads from advocateProfile which initializes from DEFAULT_PROFILE — correctly empty for new users",
+    "googleDrive.ts was using ResponseType.Token with PKCE (default) — PKCE is only for Authorization Code flow. Fixed with usePKCE: false"
+  ],
+  "updated_files": ["/app/frontend/src/services/googleDrive.ts"],
+  "success_rate": {
+    "backend": "90%",
+    "frontend": "80%"
+  },
+  "seed_data_creation": "None",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "OAuth PKCE fix applied (usePKCE:false). Redirect URI for this environment is https://legal-notes-4.preview.emergentagent.com — needs to be registered in Google Console. Test phone 9876543210 has existing profile in backend — need to clear it before testing fresh-user signup routing.",
+  "rca_of_issue": "OAuth RCA: expo-auth-session AuthRequest adds PKCE (code_challenge + code_challenge_method) by default. When responseType=Token (implicit grant), Google OAuth 2.0 does not allow PKCE parameters — causes immediate rejection with 'Parameter not allowed: code_challenge_method'. Fix: usePKCE: false in AuthRequest constructor. After fix, error changed to redirect_uri_mismatch, which is a configuration issue (add redirect URI to Google Console)."
+}

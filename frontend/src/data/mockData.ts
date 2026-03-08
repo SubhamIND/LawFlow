@@ -7,24 +7,24 @@ const todayMs = today.getTime();
 
 export const mockAdvocate: Advocate = {
   id: 'adv-1',
-  name: 'Adv. Priya Sharma',
-  enrollmentNumber: 'MH/2018/12345',
-  phone: '+919876543210',
-  email: 'priya.sharma@lawfirm.in',
-  practiceAreas: ['Criminal', 'Civil', 'Family'],
-  courtLocations: ['Bombay High Court', 'City Civil Court'],
-  barCouncil: 'Bar Council of Maharashtra',
+  name: '',
+  enrollmentNumber: '',
+  phone: '',
+  email: '',
+  practiceAreas: [],
+  courtLocations: [],
+  barCouncil: '',
   designation: 'Advocate',
-  isProfileComplete: true,
+  isProfileComplete: false,
   createdAt: now - 1000 * 60 * 60 * 24 * 365,
 };
 
 export const mockClients: Client[] = [
   {
     id: 'cl-1',
-    name: 'Rajesh Sharma',
-    phone: '+919876543211',
-    email: 'rajesh@example.com',
+    name: 'Demo Client',
+    phone: '',
+    email: '',
     city: 'Mumbai',
     clientType: 'INDIVIDUAL',
     tags: ['criminal', 'urgent'],
@@ -277,7 +277,7 @@ export const mockUpcomingHearings: CauseListItem[] = [
 ];
 
 export const mockDashboardData: DashboardData = {
-  advocateName: 'Adv. Priya Sharma',
+  advocateName: '',
   todayHearings: mockTodayHearings,
   upcomingHearings: mockUpcomingHearings,
   missedCount: 2,

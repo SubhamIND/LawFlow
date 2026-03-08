@@ -28,14 +28,26 @@ export default function SplashScreen() {
           try {
             const res = await getMe(token);
             if (res.success) {
-              router.replace('/(tabs)');
+              const pd = res.data as Record<string, unknown>;
+              const done = !!(pd?.name && pd?.enrollmentNumber && pd?.barCouncil);
+              router.replace(done ? '/(tabs)' : '/login');
               return;
             }
           } catch (err: any) {
             if (err?.status === 401) {
               await AsyncStorage.removeItem(TOKEN_KEY);
+              router.replace('/login');
+              return;
             }
-            router.replace('/(tabs)');
+            // Network error — check local profile completeness
+            try {
+              const stored = await AsyncStorage.getItem('lawflow_advocate_profile');
+              const profile = stored ? JSON.parse(stored) : null;
+              const done = !!(profile?.name && profile?.enrollmentNumber && profile?.barCouncil);
+              router.replace(done ? '/(tabs)' : '/signup');
+            } catch {
+              router.replace('/(tabs)');
+            }
             return;
           }
         }

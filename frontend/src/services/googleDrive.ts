@@ -39,6 +39,7 @@ export async function signInWithGoogle(): Promise<string | null> {
       scopes: ['https://www.googleapis.com/auth/drive.file'],
       redirectUri,
       responseType: AuthSession.ResponseType.Token,
+      usePKCE: false,
     });
 
     const result = await authRequest.promptAsync(discovery);
