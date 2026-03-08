@@ -14,7 +14,8 @@ import {
   rescheduleAllReminders,
 } from '../src/utils/notificationService';
 import * as Notifications from 'expo-notifications';
-import { Linking } from 'react-native';
+import { syncHearingToCalendar } from '../src/services/calendarSync';
+import * as Linking from 'expo-linking';
 
 const REMINDER_OPTIONS = [
   { label: 'Same day', value: 0 },
@@ -72,7 +73,7 @@ export default function SettingsScreen() {
   const router = useRouter();
   const c = useColors();
   const styles = useMemo(() => makeStyles(c), [c]);
-  const { settings, updateSettings, clearAllData, cases, clients, hearings, advocateName, backupToGoogleDrive, restoreFromGoogleDrive, lastBackupAt, isDriveConnected, driveEmail, connectDrive, disconnectDrive, syncAllToDrive, documents, voiceNotes } = useApp();
+  const { settings, updateSettings, clearAllData, cases, clients, hearings, advocateName, backupToGoogleDrive, restoreFromGoogleDrive, lastBackupAt, isDriveConnected, driveEmail, connectDrive, disconnectDrive, syncAllToDrive, documents, voiceNotes, calendarSyncEnabled, deviceCalendarId, hearingCalendarEventIds, enableCalendarSync, disableCalendarSync, setHearingCalendarEventId } = useApp();
   const [showReminderPicker, setShowReminderPicker] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [backing, setBacking] = useState(false);
@@ -174,6 +175,7 @@ export default function SettingsScreen() {
   const [connectingDrive, setConnectingDrive] = useState(false);
   const [syncingAll, setSyncingAll] = useState(false);
   const [syncAllMsg, setSyncAllMsg] = useState('');
+  const [calendarSyncing, setCalendarSyncing] = useState(false);
 
   const handleSyncAll = async () => {
     if (syncingAll) return;
@@ -297,6 +299,90 @@ export default function SettingsScreen() {
         {notifMsg !== '' && (
           <Text testID="notif-inline-msg" style={styles.notifMsg}>{notifMsg}</Text>
         )}
+
+        {/* Calendar */}
+        <Text style={styles.sectionLabel}>CALENDAR</Text>
+        <View style={styles.section}>
+          <View style={styles.row}>
+            <Feather name="calendar" size={16} color={c.textSecondary} style={{ marginRight: Spacing.s }} />
+            <View style={styles.rowInfo}>
+              <Text style={styles.rowLabel}>Sync to Device Calendar</Text>
+              <Text style={styles.rowSub}>
+                {calendarSyncEnabled
+                  ? `Syncing to LawFlow Hearings · ${Object.keys(hearingCalendarEventIds).length} event${Object.keys(hearingCalendarEventIds).length !== 1 ? 's' : ''} synced`
+                  : 'Hearing dates appear in your Google / Apple Calendar'}
+              </Text>
+            </View>
+            <Switch
+              testID="calendar-sync-toggle"
+              value={calendarSyncEnabled}
+              onValueChange={async (val) => {
+                if (val) {
+                  const ok = await enableCalendarSync();
+                  if (!ok) Alert.alert('Calendar permission required. Enable it in your device settings.');
+                } else {
+                  Alert.alert(
+                    'Turn off calendar sync?',
+                    'Existing calendar events will stay on your device.',
+                    [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Turn Off', style: 'destructive', onPress: disableCalendarSync },
+                    ],
+                  );
+                }
+              }}
+              trackColor={{ false: c.surfaceHighlight, true: c.textPrimary }}
+              thumbColor={c.background}
+            />
+          </View>
+          {calendarSyncEnabled && deviceCalendarId && (
+            <>
+              <View style={styles.divider} />
+              <TouchableOpacity
+                testID="sync-all-hearings-btn"
+                style={[styles.row, calendarSyncing && { opacity: 0.7 }]}
+                onPress={async () => {
+                  if (calendarSyncing || !deviceCalendarId) return;
+                  setCalendarSyncing(true);
+                  let ok = 0; let fail = 0;
+                  for (const h of hearings.filter(h => h.hearingDate)) {
+                    try {
+                      const lc = cases.find(c => c.id === h.caseId);
+                      const lcl = clients.find(cl => cl.id === lc?.clientId);
+                      const eid = await syncHearingToCalendar({
+                        calendarId: deviceCalendarId,
+                        existingEventId: hearingCalendarEventIds[h.id],
+                        caseNumber: lc?.caseNumber || '',
+                        clientName: lcl?.name || 'Client',
+                        courtName: lc?.courtName || '',
+                        hearingDate: new Date(h.hearingDate).toISOString(),
+                        hearingPurpose: h.purpose,
+                      });
+                      setHearingCalendarEventId(h.id, eid);
+                      ok++;
+                    } catch { fail++; }
+                  }
+                  setCalendarSyncing(false);
+                  Alert.alert('Calendar Sync', fail > 0
+                    ? `Done! ${ok} hearings synced. ${fail} failed.`
+                    : `Done! ${ok} hearing${ok !== 1 ? 's' : ''} synced to your calendar.`);
+                }}
+                disabled={calendarSyncing}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.rowInfo, { alignItems: 'center' }]}>
+                  <Text style={[styles.rowLabel, { color: '#FF9500' }]}>
+                    {calendarSyncing ? 'Syncing…' : 'Sync All Existing Hearings to Calendar'}
+                  </Text>
+                </View>
+                {calendarSyncing
+                  ? <ActivityIndicator size="small" color="#FF9500" />
+                  : <Feather name="chevron-right" size={15} color="#FF9500" />
+                }
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
 
         {/* Data */}
         <Text style={styles.sectionLabel}>DATA</Text>

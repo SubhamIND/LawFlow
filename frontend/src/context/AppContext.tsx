@@ -27,6 +27,12 @@ import {
   downloadBackupFromDrive,
 } from '../services/googleDrive';
 import {
+  syncHearingToCalendar,
+  deleteCalendarEvent,
+  requestCalendarPermission,
+  getOrCreateLawFlowCalendar,
+} from '../services/calendarSync';
+import {
   connectToDrive,
   clearDriveToken,
   getStoredDriveToken,
@@ -197,6 +203,14 @@ interface AppContextType {
   isDocUploadFailed: (id: string) => boolean;
   syncAllToDrive: (onProgress: (current: number, total: number) => void, onDone: (failedCount: number) => void) => Promise<void>;
 
+  // Phase 26 — Device Calendar Sync
+  calendarSyncEnabled: boolean;
+  deviceCalendarId: string | null;
+  hearingCalendarEventIds: Record<string, string>;
+  enableCalendarSync: () => Promise<boolean>;
+  disableCalendarSync: () => void;
+  setHearingCalendarEventId: (hearingId: string, eventId: string) => void;
+
   // Phase 15 — Firm Mode
   firm: Record<string, unknown> | null;
   firmDashboard: Record<string, unknown> | null;
@@ -284,6 +298,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Phase 24 — Document upload tracking
   const [docUploadStatus, setDocUploadStatusState] = useState<Record<string, 'uploading' | 'failed'>>({});
 
+  // Phase 26 — Device Calendar Sync
+  const [calendarSyncEnabled, setCalendarSyncEnabled] = useState(false);
+  const [deviceCalendarId, setDeviceCalendarId] = useState<string | null>(null);
+  const [hearingCalendarEventIds, setHearingCalendarEventIds] = useState<Record<string, string>>({});
+
   // Refs for stable access in callbacks
   const authTokenRef = useRef<string | null>(null);
   const casesRef = useRef<Case[]>([]);
@@ -292,6 +311,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Phase 24 — refs for sync all to drive
   const documentsRef = useRef<CaseDocument[]>([]);
   const voiceNotesRef = useRef<VoiceNote[]>([]);
+  // Phase 26 — refs for calendar sync (avoid stale closures in hearings functions)
+  const clientsRef = useRef<Client[]>([]);
+  const calSyncRef = useRef(false);
+  const calIdRef = useRef<string | null>(null);
+  const calEventIdsRef = useRef<Record<string, string>>({});
 
   useEffect(() => { authTokenRef.current = authToken; }, [authToken]);
   useEffect(() => { casesRef.current = cases; }, [cases]);
@@ -299,6 +323,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { settingsRef.current = settings; }, [settings]);
   useEffect(() => { documentsRef.current = documents; }, [documents]);
   useEffect(() => { voiceNotesRef.current = voiceNotes; }, [voiceNotes]);
+  useEffect(() => { clientsRef.current = clients; }, [clients]);
+  useEffect(() => { calSyncRef.current = calendarSyncEnabled; }, [calendarSyncEnabled]);
+  useEffect(() => { calIdRef.current = deviceCalendarId; }, [deviceCalendarId]);
+  useEffect(() => { calEventIdsRef.current = hearingCalendarEventIds; }, [hearingCalendarEventIds]);
 
   // ── Load from AsyncStorage on mount ──────────────────────────────
   useEffect(() => {
@@ -356,6 +384,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setIsDriveConnected(true);
           setDriveEmail(dEmail ?? 'Connected');
         }
+
+        // Phase 26 — Restore calendar sync state
+        const sCalSync = await AsyncStorage.getItem('@lawflow_cal_sync');
+        const sCalId = await AsyncStorage.getItem('@lawflow_cal_id');
+        const sCalEventIds = await AsyncStorage.getItem('@lawflow_cal_event_ids');
+        if (sCalSync === 'true') setCalendarSyncEnabled(true);
+        if (sCalId) setDeviceCalendarId(sCalId);
+        if (sCalEventIds) setHearingCalendarEventIds(JSON.parse(sCalEventIds));
       } catch {
         if (!mounted) return;
         setCases(mockCases);
@@ -646,6 +682,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       () => createHearingApi(n),
       () => setHearings(p => p.map(x => x.id === n.id ? { ...x, syncPending: true } : x)),
     );
+    // Phase 26 — Calendar sync (silent fire-and-forget, never blocks main flow)
+    if (calSyncRef.current && calIdRef.current && n.hearingDate) {
+      (async () => {
+        try {
+          const linkedCase = casesRef.current.find(c => c.id === n.caseId);
+          const linkedClient = clientsRef.current.find(cl => cl.id === linkedCase?.clientId);
+          const eventId = await syncHearingToCalendar({
+            calendarId: calIdRef.current!,
+            caseNumber: linkedCase?.caseNumber || '',
+            clientName: linkedClient?.name || 'Client',
+            courtName: linkedCase?.courtName || '',
+            hearingDate: new Date(n.hearingDate).toISOString(),
+            hearingPurpose: n.purpose,
+          });
+          setHearingCalendarEventIds(prev => {
+            const next = { ...prev, [n.id]: eventId };
+            AsyncStorage.setItem('@lawflow_cal_event_ids', JSON.stringify(next)).catch(() => {});
+            return next;
+          });
+        } catch {}
+      })();
+    }
     return n;
   }, [doBackgroundSync]);
 
@@ -655,9 +713,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       () => updateHearingApi(id, u),
       () => setHearings(p => p.map(x => x.id === id ? { ...x, syncPending: true } : x)),
     );
+    // Phase 26 — Update calendar event if sync is on
+    if (calSyncRef.current && calIdRef.current) {
+      (async () => {
+        try {
+          const existing = hearingsRef.current.find(h => h.id === id);
+          const merged = existing ? { ...existing, ...u } : null;
+          if (!merged?.hearingDate) return;
+          const linkedCase = casesRef.current.find(c => c.id === merged.caseId);
+          const linkedClient = clientsRef.current.find(cl => cl.id === linkedCase?.clientId);
+          const eventId = await syncHearingToCalendar({
+            calendarId: calIdRef.current!,
+            existingEventId: calEventIdsRef.current[id],
+            caseNumber: linkedCase?.caseNumber || '',
+            clientName: linkedClient?.name || 'Client',
+            courtName: linkedCase?.courtName || '',
+            hearingDate: new Date(merged.hearingDate).toISOString(),
+            hearingPurpose: merged.purpose,
+          });
+          setHearingCalendarEventIds(prev => {
+            const next = { ...prev, [id]: eventId };
+            AsyncStorage.setItem('@lawflow_cal_event_ids', JSON.stringify(next)).catch(() => {});
+            return next;
+          });
+        } catch {}
+      })();
+    }
   }, [doBackgroundSync]);
 
   const deleteHearing = useCallback((id: string) => {
+    // Phase 26 — Delete calendar event before removing from state (silent)
+    const eventId = calEventIdsRef.current[id];
+    if (eventId) deleteCalendarEvent(eventId).catch(() => {});
     setHearings(p => p.filter(h => h.id !== id));
     doBackgroundSync(() => deleteHearingApi(id));
   }, [doBackgroundSync]);
@@ -1135,6 +1222,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     onDone(failed);
   }, []);
 
+  // ── Phase 26 — Calendar Sync ─────────────────────────────────────────
+  const enableCalendarSync = useCallback(async (): Promise<boolean> => {
+    const granted = await requestCalendarPermission();
+    if (!granted) return false;
+    const calId = await getOrCreateLawFlowCalendar();
+    setCalendarSyncEnabled(true);
+    setDeviceCalendarId(calId);
+    await AsyncStorage.setItem('@lawflow_cal_sync', 'true');
+    await AsyncStorage.setItem('@lawflow_cal_id', calId);
+    return true;
+  }, []);
+
+  const disableCalendarSync = useCallback(() => {
+    setCalendarSyncEnabled(false);
+    AsyncStorage.setItem('@lawflow_cal_sync', 'false').catch(() => {});
+  }, []);
+
+  const setHearingCalendarEventId = useCallback((hearingId: string, eventId: string) => {
+    setHearingCalendarEventIds(prev => {
+      const next = { ...prev, [hearingId]: eventId };
+      AsyncStorage.setItem('@lawflow_cal_event_ids', JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
+
   // ── Phase 15 — Firm functions ─────────────────────────────────────
   const loadFirm = useCallback(async () => {
     if (!authTokenRef.current) return;
@@ -1210,6 +1322,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isDriveConnected, driveEmail, connectDrive, disconnectDrive,
       updateDocumentDriveSync, updateVoiceNoteDriveSync,
       docUploadStatus, setDocUploading, clearDocUpload, setDocUploadFailed, isDocUploading, isDocUploadFailed, syncAllToDrive,
+      calendarSyncEnabled, deviceCalendarId, hearingCalendarEventIds,
+      enableCalendarSync, disableCalendarSync, setHearingCalendarEventId,
     }}>
       {children}
     </AppContext.Provider>

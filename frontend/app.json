@@ -69,7 +69,10 @@
           "cameraPermission": "Scan and capture case documents."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      ["expo-calendar", {
+        "calendarPermission": "LawFlow needs calendar access to save your court hearing dates."
+      }]
     ],
     "experiments": {
       "typedRoutes": true

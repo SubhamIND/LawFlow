@@ -35,6 +35,7 @@ import {
   getStoredDriveToken,
   syncDocumentToDrive,
 } from '../../src/services/googleDriveFiles';
+import { syncHearingToCalendar } from '../../src/services/calendarSync';
 
 const ECOURTS_PENDING_KEY = 'lawflow_ecourts_pending';
 
@@ -65,6 +66,7 @@ export default function CaseDetailScreen() {
     sendWhatsAppMessage, sendSMSMessage, advocateName,
     isDriveConnected, connectDrive, updateDocumentDriveSync,
     setDocUploading, clearDocUpload, setDocUploadFailed, isDocUploading, isDocUploadFailed,
+    calendarSyncEnabled, deviceCalendarId, hearingCalendarEventIds, setHearingCalendarEventId,
   } = useApp();
 
   const caseData = getCaseById(id as string);
@@ -782,6 +784,42 @@ export default function CaseDetailScreen() {
                     <View style={styles.hearingTop}>
                       <Text style={styles.hearingDate}>{fmtDateTime(h.hearingDate)}</Text>
                       {h.hearingTime && <Text style={styles.hearingType}>{h.hearingTime}</Text>}
+                      {/* Phase 26 — per-hearing calendar icon */}
+                      <TouchableOpacity
+                        style={{ marginLeft: 'auto', padding: 4 }}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        onPress={async () => {
+                          if (!calendarSyncEnabled) {
+                            Alert.alert('Calendar Sync', 'Enable calendar sync in Settings first.');
+                            return;
+                          }
+                          if (hearingCalendarEventIds[h.id]) return;
+                          try {
+                            const eventId = await syncHearingToCalendar({
+                              calendarId: deviceCalendarId!,
+                              caseNumber: caseData?.caseNumber || '',
+                              clientName: client?.name || 'Client',
+                              courtName: caseData?.courtName || '',
+                              hearingDate: new Date(h.hearingDate).toISOString(),
+                              hearingPurpose: h.purpose,
+                            });
+                            setHearingCalendarEventId(h.id, eventId);
+                          } catch {}
+                        }}
+                        testID={`calendar-icon-${h.id}`}
+                      >
+                        <Feather
+                          name="calendar"
+                          size={13}
+                          color={
+                            hearingCalendarEventIds[h.id]
+                              ? '#34C759'
+                              : calendarSyncEnabled
+                                ? c.textSecondary
+                                : c.textTertiary
+                          }
+                        />
+                      </TouchableOpacity>
                     </View>
                     {h.purpose && <Text style={styles.hearingPurpose}>{h.purpose}</Text>}
                     {h.outcome ? (
